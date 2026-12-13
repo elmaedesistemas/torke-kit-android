@@ -34,6 +34,17 @@ public sealed interface RunMode {
     public data class Braking(val fromKmh: Double = 100.0) : RunMode
 }
 
+/** Why a standing start ended by itself. */
+@Serializable
+public enum class RunEndReason {
+    /** It covered [RunSessionOptions.finishDistance]. */
+    distance,
+    /** The driver lifted off. */
+    backedOff,
+    /** It hit [RunSessionOptions.maxDuration] before the distance. */
+    timeLimit,
+}
+
 /** Why a run could not be measured. */
 @Serializable
 public enum class RunFailure {
@@ -70,8 +81,13 @@ public data class RunSnapshot(
     val speed: Double = 0.0,
     /** Seconds since the launch. */
     val elapsed: Double = 0.0,
-    /** Meters since the launch, live estimate from the GPS. */
+    /**
+     * Meters since the launch. Live, it comes from the same analysis as the official times
+     * (accelerometer and GPS), or from the GPS alone until the analysis finds the launch.
+     */
     val distance: Double = 0.0,
+    /** Why the run ended by itself. Null while running, and when the app ended it. */
+    val endReason: RunEndReason? = null,
     /** Horizontal accuracy of the last fix, in meters. */
     val gpsAccuracy: Double? = null,
     /** The last known position. */

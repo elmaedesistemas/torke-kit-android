@@ -50,6 +50,11 @@ public class RunSession(public var options: RunSessionOptions = RunSessionOption
     private val passed = mutableSetOf<DragMark>()
     private var recordedAt: Instant? = null
     private var movementStart: Double? = null
+    /** GPS-only distance, until the live analysis finds the launch. */
+    private var gpsDistance = 0.0
+    /** When the live analysis last ran, and whether it has found the launch. */
+    private var lastLiveAnalysis: Double? = null
+    private var liveFound = false
     private var job: Job? = null
 
     private var state: RunSnapshot
@@ -172,9 +177,17 @@ public class RunSession(public var options: RunSessionOptions = RunSessionOption
             is RunPhase.Running -> {
                 val elapsed = sample.t - phase.start
                 state = state.copy(elapsed = elapsed)
-                val byDistance = state.distance > o.finishDistance
+                if (sample.t - (lastLiveAnalysis ?: Double.NEGATIVE_INFINITY) >= LIVE_ANALYSIS_INTERVAL) {
+                    lastLiveAnalysis = sample.t
+                    events += analyzeLive()
+                }
+                // The analysis reads up to `analysisDistance`, so that is as far as its distance goes
+                val byDistance = state.distance >= minOf(o.finishDistance, o.analysisDistance)
                 val backedOff = peakSpeed > 11 && state.speed < peakSpeed * o.backOffRatio
-                if (byDistance || backedOff || elapsed > o.maxDuration) {
+                val timeUp = elapsed > o.maxDuration
+                if (byDistance || backedOff || timeUp) {
+                    val reason = if (byDistance) RunEndReason.distance else if (backedOff) RunEndReason.backedOff else RunEndReason.timeLimit
+                    state = state.copy(endReason = reason)
                     events.forEach(::emit)
                     finish()
                     return events + (state.result?.let { RunEvent.Finished(it) } ?: RunEvent.Failed(RunFailure.noLaunch))
@@ -228,22 +241,29 @@ public class RunSession(public var options: RunSessionOptions = RunSessionOption
         val phase = state.phase
         val last = gps.lastOrNull()
         if (phase is RunPhase.Running && last != null) {
-            val distance = state.distance + (sample.speed + last.speed) / 2 * (sample.t - maxOf(last.t, phase.start))
-            state = state.copy(distance = distance)
+            gpsDistance += (sample.speed + last.speed) / 2 * (sample.t - maxOf(last.t, phase.start))
+            if (!liveFound) state = state.copy(distance = gpsDistance)
             peakSpeed = maxOf(peakSpeed, sample.speed)
-            val elapsed = sample.t - phase.start
-            listOf(
-                DragMark.sixtyFeet to (distance >= DragDistance.SIXTY_FEET),
-                DragMark.zeroTo100 to (sample.speed >= DragDistance.SPEED_100),
-                DragMark.eighthMile to (distance >= DragDistance.EIGHTH_MILE),
-                DragMark.quarterMile to (distance >= DragDistance.QUARTER_MILE),
-            ).forEach { (mark, reached) ->
-                if (reached && passed.add(mark)) events.add(RunEvent.Passed(mark, elapsed))
-            }
         }
         gps.add(sample)
         events.forEach(::emit)
         return events
+    }
+
+    /**
+     * Runs the official analysis on what has been recorded so far, so the live marks are the
+     * same the result will have: same launch, same rollout, accelerometer and GPS together. The
+     * filter only looks back, so a mark it passes does not move later.
+     */
+    private fun analyzeLive(): List<RunEvent> {
+        val result = RunAnalyzer.analyze(AxisCalibration.forwardAccel(motion), gps, options.analysisDistance) ?: return emptyList()
+        val last = result.trace.lastOrNull() ?: return emptyList()
+        liveFound = true
+        state = state.copy(distance = last.distance)
+        return listOf(
+            DragMark.sixtyFeet to result.sixtyFeet, DragMark.zeroTo100 to result.zeroTo100,
+            DragMark.eighthMile to result.eighthMile, DragMark.quarterMile to result.quarterMile,
+        ).mapNotNull { (mark, elapsed) -> if (elapsed != null && passed.add(mark)) RunEvent.Passed(mark, elapsed) else null }
     }
 
     /** Fix times of the last few seconds, for [RunSnapshot.gpsRate]. */
@@ -298,6 +318,14 @@ public class RunSession(public var options: RunSessionOptions = RunSessionOption
         passed.clear()
         recordedAt = null
         movementStart = null
+        gpsDistance = 0.0
+        lastLiveAnalysis = null
+        liveFound = false
         state = RunSnapshot(speed = state.speed, gpsAccuracy = state.gpsAccuracy, location = state.location, gpsRate = state.gpsRate)
+    }
+
+    private companion object {
+        /** How often the live analysis runs while the car is running, seconds. */
+        const val LIVE_ANALYSIS_INTERVAL = 0.25
     }
 }

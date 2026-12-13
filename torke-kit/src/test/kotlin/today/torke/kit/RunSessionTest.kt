@@ -13,10 +13,12 @@ import today.torke.kit.engine.GPSSample
 import today.torke.kit.engine.RawMotionSample
 import today.torke.kit.engine.Vec3
 import today.torke.kit.input.RecordedRunProvider
+import today.torke.kit.session.RunEndReason
 import today.torke.kit.session.RunEvent
 import today.torke.kit.session.RunFailure
 import today.torke.kit.session.RunPhase
 import today.torke.kit.session.RunSession
+import today.torke.kit.session.RunSessionOptions
 
 class RunSessionTest {
     private val down = Vec3(0.0, 0.0, -1.0)
@@ -40,6 +42,34 @@ class RunSessionTest {
         assertTrue(DragMark.quarterMile in marks)
         val expected = RecordedRunProvider.demo().run.analyze()!!
         assertEquals(expected.quarterMile!!, session.snapshot.value.result!!.quarterMile!!, absoluteTolerance = 0.001)
+    }
+
+    @Test fun liveMarksMatchTheResult() {
+        val session = RunSession()
+        val live = mutableMapOf<DragMark, Double>()
+        session.arm()
+        for (sample in RecordedRunProvider.merge(RecordedRunProvider.demo(seed = 7).run)) {
+            session.process(sample).filterIsInstance<RunEvent.Passed>().forEach { live[it.mark] = it.elapsed }
+            if (session.snapshot.value.phase == RunPhase.Finished) break
+        }
+        if (session.snapshot.value.phase != RunPhase.Finished) session.finish()
+        val result = session.snapshot.value.result!!
+        // What the screen showed while running is what the result says
+        assertEquals(result.sixtyFeet!!, live[DragMark.sixtyFeet]!!, absoluteTolerance = 0.005)
+        assertEquals(result.eighthMile!!, live[DragMark.eighthMile]!!, absoluteTolerance = 0.005)
+        assertEquals(result.quarterMile!!, live[DragMark.quarterMile]!!, absoluteTolerance = 0.005)
+        assertEquals(RunEndReason.distance, session.snapshot.value.endReason)
+    }
+
+    @Test fun timeLimitIsTheEndReason() {
+        val session = RunSession(RunSessionOptions(maxDuration = 5.0))
+        session.arm()
+        for (sample in RecordedRunProvider.merge(RecordedRunProvider.demo().run)) {
+            session.process(sample)
+            if (session.snapshot.value.phase == RunPhase.Finished) break
+        }
+        assertEquals(RunEndReason.timeLimit, session.snapshot.value.endReason)
+        assertNull(session.snapshot.value.result?.quarterMile)
     }
 
     @Test fun sessionMatchesTheAnalyzer() = runTest {

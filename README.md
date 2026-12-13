@@ -37,13 +37,13 @@ dependencyResolutionManagement {
 
 // build.gradle.kts of the app
 dependencies {
-    implementation("com.github.elmaedesistemas.torke-kit-android:torke-kit-sensors:0.4.0")
+    implementation("com.github.elmaedesistemas.torke-kit-android:torke-kit-sensors:0.5.0")
     // Only the core, without Android (a server, tests):
-    // implementation("com.github.elmaedesistemas.torke-kit-android:torke-kit:0.4.0")
+    // implementation("com.github.elmaedesistemas.torke-kit-android:torke-kit:0.5.0")
 }
 ```
 
-Tags have no `v`, as on iOS: `0.1.0`, `0.2.0`, `0.3.0`, `0.4.0`…
+Tags have no `v`, as on iOS: `0.1.0`, `0.2.0`, `0.3.0`, `0.4.0`, `0.5.0`…
 
 ## Use
 

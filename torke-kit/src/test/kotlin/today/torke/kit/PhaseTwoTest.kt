@@ -244,4 +244,12 @@ class PhaseTwoTest {
         assertEquals(ios.motion.size, mine.motion.size)
         assertEquals(ios.gps.last().speed, mine.gps.last().speed, absoluteTolerance = 1e-9)
     }
+
+    @Test fun tooSlowIsNotALaunch() {
+        val result = RecordedRunProvider.demo().run.analyze()!!
+        val limits = RunQuality.Limits()
+        assertTrue(!RunQuality.isNotALaunch(result, limits))
+        assertTrue(RunQuality.isNotALaunch(result.copy(sixtyFeet = 4.57), limits))
+        assertTrue(RunQuality.isNotALaunch(result.copy(sixtyFeet = 2.1, eighthMile = 29.9), limits))
+    }
 }

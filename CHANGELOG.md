@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 · 2026-12-12
+
+What the screen shows live is what gets saved. Same results as TorkeKit for iOS 0.5.0.
+
+- Live marks from the official analysis: while running, `RunSession` runs `RunAnalyzer` on what has
+  been recorded every 0.25 s, so `passed` events and `snapshot.distance` match the final result
+  (same launch, same rollout, accelerometer and GPS together). Before, they came from the GPS alone
+  and could be more than a second off at 60 feet. The distance falls back to the GPS until the
+  analysis finds the launch.
+- `RunSnapshot.endReason` (`RunEndReason`: `distance`, `backedOff`, `timeLimit`): why a standing
+  start ended by itself.
+- `RunQuality.Issue.notALaunch`, a serious issue: 60 ft over 3.5 s, 1/8 over 16 s or 1/4 over 25 s
+  (`Limits.maxSixtyFeet`, `maxEighthMile`, `maxQuarterMile`). Creeping in traffic or pushing the car
+  is not a launch and should stay out of best times.
+
 ## 0.4.0 · 2026-11-22
 
 Track tools: Christmas tree, lap timer and geofences, phone-only. Same results as TorkeKit for iOS

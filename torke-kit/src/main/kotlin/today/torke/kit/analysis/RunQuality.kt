@@ -5,6 +5,7 @@ import kotlin.math.acos
 import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 import today.torke.kit.engine.RawMotionSample
+import today.torke.kit.engine.RunResult
 import today.torke.kit.engine.TracePoint
 import today.torke.kit.engine.Vec3
 import today.torke.kit.format.TorkeRun
@@ -51,6 +52,11 @@ public data class RunQuality(
         phoneMoved,
         /** The accelerometer and the GPS tell different speeds. */
         sensorsDisagree,
+        /**
+         * The times are far too slow for a drag launch: creeping in traffic, a car being pushed
+         * or a phone carried around. Keep it out of best times.
+         */
+        notALaunch,
     }
 
     /** Limits for each issue. [maxSlope] is rise over run: 0.01 is 1 %. */
@@ -63,6 +69,10 @@ public data class RunQuality(
         val maxBias: Double = 0.5,
         val maxTiltChange: Double = 8.0,
         val maxDisagreement: Double = 1.5,
+        /** Slower than any of these is not a launch, seconds. */
+        val maxSixtyFeet: Double = 3.5,
+        val maxEighthMile: Double = 16.0,
+        val maxQuarterMile: Double = 25.0,
     )
 
     public companion object {
@@ -120,8 +130,9 @@ public data class RunQuality(
                 if (abs(result.accelBias) > limits.maxBias) add(Issue.looseMount)
                 if (tilt != null && tilt > limits.maxTiltChange) add(Issue.phoneMoved)
                 if (disagreement != null && disagreement > limits.maxDisagreement) add(Issue.sensorsDisagree)
+                if (isNotALaunch(result, limits)) add(Issue.notALaunch)
             }
-            val serious = setOf(Issue.gpsDropout, Issue.phoneMoved, Issue.sensorsDisagree)
+            val serious = setOf(Issue.gpsDropout, Issue.phoneMoved, Issue.sensorsDisagree, Issue.notALaunch)
             val grade = when {
                 issues.any { it in serious } || issues.size >= 3 -> Grade.poor
                 issues.isEmpty() -> Grade.good
@@ -129,6 +140,11 @@ public data class RunQuality(
             }
             return RunQuality(grade, issues, rate, accuracy, gap, slope, tilt, disagreement)
         }
+
+        internal fun isNotALaunch(result: RunResult, limits: Limits): Boolean =
+            (result.sixtyFeet ?: 0.0) > limits.maxSixtyFeet ||
+                (result.eighthMile ?: 0.0) > limits.maxEighthMile ||
+                (result.quarterMile ?: 0.0) > limits.maxQuarterMile
 
         internal fun median(values: List<Double>): Double? {
             if (values.isEmpty()) return null
